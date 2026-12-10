@@ -20,35 +20,37 @@ using namespace Cascade;
 #include <string>
 #include <cstdlib>
 #include <format>
+#include <filesystem>
 
 using namespace DIQKD_ns;
 
-void ExperimentWithNoise(uint8_t noise_pct, size_t n_rounds, size_t n_experiments)
+void ExperimentWithNoise(uint8_t noise_pct, size_t n_rounds, size_t n_experiments, const std::string& ec_algo)
 {
 #if 0
-	static constexpr float P[BOB_INPUT_COUNT][ALICE_INPUT_COUNT] =
-	{
-		{ 413.0 / 448, 220.0 / 425, 311.0 / 389, 361.0 / 434 },
-		{ 210.0 / 408, 380.0 / 412, 77.0 / 403, 359.0 / 423 },
-	};
 
-	auto E_21 = (1.0 - P[1][2]) - P[1][2];
-	auto E_20 = (1.0 - P[0][2]) - P[0][2];
-	auto E_30 = (1.0 - P[0][3]) - P[0][3];
-	auto E_31 = (1.0 - P[1][3]) - P[1][3];
+	Key correct_key(n_rounds);
+	Key noisy_key = correct_key;
+	double bit_error_rate = 0.3;
+	noisy_key.apply_noise(bit_error_rate);
 
-	/*
-		E_21	0.61786600947380066		double
-		E_20	-0.59897172451019287	double
-		E_30	-0.66359448432922363	double
-		E_31	-0.69739949703216553	double
-	*/
+	auto err_origin = correct_key.compute_bit_error_count(noisy_key);
+	size_t n_bits = correct_key.get_nr_bits();
+	auto Q = (float)err_origin / n_bits;
 
-	auto S = E_21 - E_20 - E_30 - E_31;
-	// 2.5778317153453827
+	const Algorithm* algorithm = Algorithm::get_by_name(ec_algo);
+	MockClassicalSession classical_session(correct_key, algorithm->cache_shuffles);
+	Reconciliation reconciliation(*algorithm, classical_session, noisy_key, Q);
+	reconciliation.reconcile();
+	Key& reconciled_key = reconciliation.get_reconciled_key();
+
+	auto recon_err_count = correct_key.compute_bit_error_count(reconciled_key);
+
+	return;
 #endif
 
-	std::string root_dir = "../../data_defense";
+	std::string root_dir = "../../data_1e6";
+
+#if 1
 
 	std::ifstream sifting_file;
 	int result_count_ = 0;
@@ -58,6 +60,8 @@ void ExperimentWithNoise(uint8_t noise_pct, size_t n_rounds, size_t n_experiment
 	{
 		if (line_.length() > 0)
 			result_count_++;
+
+		std::cout << "\t#" << result_count_ << std::endl;
 
 		auto delim_pos = line_.find_first_of(',');
 		auto alice_key = line_.substr(0, delim_pos);
@@ -76,7 +80,7 @@ void ExperimentWithNoise(uint8_t noise_pct, size_t n_rounds, size_t n_experiment
 		auto err_origin = correct_key.compute_bit_error_count(noisy_key);
 		auto Q = (float)err_origin / n_bits;
 		
-		const Algorithm* algorithm = Algorithm::get_by_name("original");
+		const Algorithm* algorithm = Algorithm::get_by_name(ec_algo);
 		MockClassicalSession classical_session(correct_key, algorithm->cache_shuffles);
 		Reconciliation reconciliation(*algorithm, classical_session, noisy_key, Q);
 		reconciliation.reconcile();
@@ -84,10 +88,37 @@ void ExperimentWithNoise(uint8_t noise_pct, size_t n_rounds, size_t n_experiment
 
 		auto recon_err_count = correct_key.compute_bit_error_count(reconciled_key);
 
-		std::ofstream correction_file;
-		correction_file.open(root_dir + "/correction/" + std::format("{:03}", noise_pct) + ".csv", std::ios::app);
-		correction_file << n_bits;
+		auto correction_dir = root_dir + "/correction_" + ec_algo;
+		if (!std::filesystem::exists(correction_dir))
+			std::filesystem::create_directory(correction_dir);
 
+		std::ofstream stats_file;
+		stats_file.open(correction_dir + "/" + std::format("{:03}", noise_pct) + ".stats.csv", std::ios::app);
+
+		auto& stats = reconciliation.get_stats();
+		stats_file << stats.elapsed_process_time;
+		stats_file << "," << stats.elapsed_real_time;
+		stats_file << "," << stats.normal_iterations;
+		stats_file << "," << stats.biconf_iterations;
+		stats_file << "," << stats.start_iteration_messages;
+		stats_file << "," << stats.start_iteration_bits;
+		stats_file << "," << stats.ask_parity_messages;
+		stats_file << "," << stats.ask_parity_blocks;
+		stats_file << "," << stats.ask_parity_bits;
+		stats_file << "," << stats.reply_parity_bits;
+		stats_file << "," << stats.reconciliation_bits;
+		stats_file << "," << stats.efficiency;
+		stats_file << "," << stats.reconciliation_bits_per_key_bit;
+		stats_file << "," << stats.infer_parity_blocks;
+		stats_file << "," << reconciliation.get_start_iteration_block_size();
+
+		stats_file << std::endl;
+		stats_file.close();
+
+		std::ofstream correction_file;
+		correction_file.open(correction_dir + "/" + std::format("{:03}", noise_pct) + ".csv", std::ios::app);
+		correction_file << n_bits;
+		
 		for (auto& iter_key : reconciliation.get_iter_keys())
 		{
 			auto iter_err_count = correct_key.compute_bit_error_count(iter_key);
@@ -103,6 +134,7 @@ void ExperimentWithNoise(uint8_t noise_pct, size_t n_rounds, size_t n_experiment
 	sifting_file.close();
 
 	return;
+#endif
 
 	std::stringstream file_name;
 	file_name << root_dir + "/readout/";
@@ -131,7 +163,7 @@ void ExperimentWithNoise(uint8_t noise_pct, size_t n_rounds, size_t n_experiment
 		{
 			try
 			{
-				DIQKD protocol(n_rounds, noise_pct, root_dir);
+				DIQKD protocol(n_rounds, noise_pct, root_dir, ec_algo);
 				protocol.Work();
 
 				/*auto result*/ 

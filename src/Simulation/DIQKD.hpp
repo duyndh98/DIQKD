@@ -7,6 +7,8 @@
 #include "PublicChannel.hpp"
 #include "ErrorCorrection.h"
 
+//#define EC_ALGO "biconf"
+
 namespace DIQKD_ns
 {
 	class DIQKD
@@ -23,6 +25,7 @@ namespace DIQKD_ns
 		
 		PublicChannel _public_channel;
 		uint8_t _ionization_noise_pct;
+		std::string _ec_algo;
 
 	private:
 		void StoreMeasurement();
@@ -31,7 +34,7 @@ namespace DIQKD_ns
 
 	public:
 
-		DIQKD(size_t n_rounds_, uint8_t ionization_noise_pct_, const std::string& data_root_dir_);
+		DIQKD(size_t n_rounds_, uint8_t ionization_noise_pct_, const std::string& data_root_dir_, const std::string& ec_algo_);
 		
 		void Work();
 

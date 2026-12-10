@@ -16,7 +16,7 @@
 using namespace Cascade;
 namespace fs = std::filesystem;
 
-DIQKD_ns::DIQKD::DIQKD(size_t n_rounds_, uint8_t ionization_noise_pct_, const std::string& data_root_dir_) : _n_rounds(n_rounds_), _ionization_noise_pct(ionization_noise_pct_), _data_root_dir(data_root_dir_), _public_channel(n_rounds_), _alice(_public_channel, n_rounds_, ionization_noise_pct_ / 100.0), _bob(_public_channel, n_rounds_, ionization_noise_pct_ / 100.0)
+DIQKD_ns::DIQKD::DIQKD(size_t n_rounds_, uint8_t ionization_noise_pct_, const std::string& data_root_dir_, const std::string& ec_algo_) : _n_rounds(n_rounds_), _ionization_noise_pct(ionization_noise_pct_), _ec_algo(ec_algo_), _data_root_dir(data_root_dir_), _public_channel(n_rounds_), _alice(_public_channel, n_rounds_, ionization_noise_pct_ / 100.0), _bob(_public_channel, n_rounds_, ionization_noise_pct_ / 100.0)
 {
 	_readout_dir = data_root_dir_ + "/readout";
 	if (!fs::exists(_readout_dir))
@@ -97,13 +97,40 @@ void DIQKD_ns::DIQKD::ErrorCorrection()
 	auto root_err_count = correct_key.compute_bit_error_count(noisy_key);
 	auto root_error_rate = (float)root_err_count / n_bits;
 
-	const Algorithm* algorithm = Algorithm::get_by_name("original");
+	const Algorithm* algorithm = Algorithm::get_by_name(_ec_algo);
 	MockClassicalSession classical_session(correct_key, algorithm->cache_shuffles);
 	Reconciliation reconciliation(*algorithm, classical_session, noisy_key, root_error_rate);
 	reconciliation.reconcile();
 	Key& reconciled_key = reconciliation.get_reconciled_key();
 
 	auto recon_err_count = correct_key.compute_bit_error_count(reconciled_key);
+
+	auto correction_dir = _correction_dir + "_" + _ec_algo;
+	if (!std::filesystem::exists(correction_dir))
+		std::filesystem::create_directory(correction_dir);
+
+	std::ofstream stats_file;
+	stats_file.open(correction_dir + "/" + std::format("{:03}", _ionization_noise_pct) + ".stats.csv", std::ios::app);
+
+	auto& stats = reconciliation.get_stats();
+	stats_file << stats.elapsed_process_time;
+	stats_file << "," << stats.elapsed_real_time;
+	stats_file << "," << stats.normal_iterations;
+	stats_file << "," << stats.biconf_iterations;
+	stats_file << "," << stats.start_iteration_messages;
+	stats_file << "," << stats.start_iteration_bits;
+	stats_file << "," << stats.ask_parity_messages;
+	stats_file << "," << stats.ask_parity_blocks;
+	stats_file << "," << stats.ask_parity_bits;
+	stats_file << "," << stats.reply_parity_bits;
+	stats_file << "," << stats.reconciliation_bits;
+	stats_file << "," << stats.efficiency;
+	stats_file << "," << stats.reconciliation_bits_per_key_bit;
+	stats_file << "," << stats.infer_parity_blocks;
+	stats_file << "," << reconciliation.get_start_iteration_block_size();
+
+	stats_file << std::endl;
+	stats_file.close();
 
 	std::ofstream correction_file;
 	correction_file.open(_correction_dir + "/" + std::format("{:03}", _ionization_noise_pct) + ".csv", std::ios::app);
