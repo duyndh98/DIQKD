@@ -1,0 +1,12 @@
+language: cpp
+dist: bionic
+compiler: 
+- clang
+os:
+- linux
+install: 
+- make ubuntu-get-dependencies
+script:
+- make test-coverage
+after_success:
+- bash <(curl -s https://codecov.io/bash)
